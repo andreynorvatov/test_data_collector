@@ -187,11 +187,15 @@ def render_json(
     totals: Summary,
     project: str,
     ops: float | None = None,
+    ops_min: float | None = None,
+    ops_max: float | None = None,
 ) -> str:
     payload = {
         "project": project,
         "period_msk": [fmt_msk(totals.start_utc), fmt_msk(totals.end_utc)],
         "ops": ops,
+        "ops_min": ops_min,
+        "ops_max": ops_max,
         "total": _summary_json(totals),
         "transactions": [
             {"method": _pretty(name), **_summary_json(s)} for name, s in rows

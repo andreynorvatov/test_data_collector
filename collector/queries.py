@@ -94,6 +94,30 @@ def time_metrics_query(
     return " ".join(parts)
 
 
+def scenario_ops_query(
+    measurement: str,
+    start_utc: datetime,
+    end_utc: datetime,
+    station: str | None = None,
+    bucket: str = "10s",
+) -> str:
+    """Per-bucket scenario count for TCS transactions (Transaction Controllers).
+
+    Mirrors Grafana's ``SELECT sum("count") / 10 ... GROUP BY time(10s)``:
+    successful + failed (``statut='all'``), TCS only, one row per time bucket.
+    """
+    parts = [
+        'SELECT sum("count") AS count',
+        f"FROM {quote_ident(measurement)}",
+        f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
+        "AND statut = 'all' AND transaction != 'all' AND transaction =~ /^TCS.*/",
+    ]
+    if station is not None:
+        parts.append(f"AND station = {quote_str(station)}")
+    parts.append(f"GROUP BY time({bucket}) fill(null)")
+    return " ".join(parts)
+
+
 def error_codes_query(
     measurement: str,
     start_utc: datetime,

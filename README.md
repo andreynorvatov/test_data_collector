@@ -103,10 +103,12 @@ SUDIR <_/sps/oauth/ae - 302 123
   максимум усреднённого по бакету `pct95.0` (НЕ сырой `max` запроса).
   Чтобы цифры сошлись с Grafana, размер бакета должен совпадать с её
   `$__interval`, а окно — с её диапазоном (Grafana в UTC).
-- **OPS** (первая секция) — средняя интенсивность сценария: `sum(count)` по
+- **OPS** (первая секция) — средн/мин/макс интенсивность сценария: по
   TCS-транзакциям (Transaction Controllers, `transaction =~ /^TCS.*/`,
-  `statut='all'`) / длительность окна в секундах. Как в Grafana-панели
-  `SELECT sum("count") / 10 ... GROUP BY time(10s)`. В JSON — ключ `ops`.
+  `statut='all'`), `sum("count")` в 10-секундных бакетах (`count/10` = OPS
+  интервала; мин/макс — по бакетам, пустые окна исключаются как `fill(null)`).
+  Аналог Grafana-панели `SELECT sum("count") / 10 ... GROUP BY time(10s)`.
+  В JSON — ключи `ops`, `ops_min`, `ops_max`.
 - **errors и коды** берутся из строк `statut='' AND responseCode != ''`
   (у строк `statut='ko'` код пустой). Группировка `GROUP BY transaction,
   responseCode` даёт и число ошибок, и разбивку по статус-кодам. Если БД

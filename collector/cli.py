@@ -10,6 +10,7 @@ from .aggregate import (
     error_codes_by_transaction,
     points_by_tag,
     summarize,
+    to_points,
     to_runs,
 )
 from .influx_client import InfluxClient, InfluxError
@@ -19,6 +20,7 @@ from .queries import (
     error_codes_query,
     per_transaction_query,
     runs_query,
+    scenario_ops_query,
     time_metrics_query,
 )
 from .timeparse import parse_time
@@ -142,13 +144,22 @@ def main(argv: list[str] | None = None) -> int:
         totals = summarize(all_points, start, end, errors=sum(err_by_tx.values()))
 
         duration = (end - start).total_seconds()
-        tcs_total = sum(
-            sum(p.count or 0.0 for p in pts)
-            for name, pts in groups.items()
-            if name.startswith("TCS")
+        ops_points = to_points(
+            client.query(
+                scenario_ops_query(args.project_name, start, end, args.station, "10s")
+            )
         )
-        ops = tcs_total / duration if duration > 0 else 0.0
-        ops_line = f"{ops:.2f} ({tcs_total:.0f} сценариев за {duration:.0f} с)"
+        rates = [p.count / 10.0 for p in ops_points if p.count is not None]
+        tcs_total = sum(p.count for p in ops_points if p.count is not None)
+        if rates:
+            ops = sum(rates) / len(rates)
+            ops_min, ops_max = min(rates), max(rates)
+        else:
+            ops = ops_min = ops_max = 0.0
+        ops_line = (
+            f"ср {ops:.2f}, мин {ops_min:.2f}, макс {ops_max:.2f} "
+            f"({tcs_total:.0f} сценариев за {duration:.0f} с)"
+        )
     except InfluxError as exc:
         print(f"Ошибка Influx: {exc}", file=sys.stderr)
         return 2
@@ -160,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         rows, totals, args.project_name, err_codes, ok_rows, ops_line
     )
     if args.format == "json" and not args.telegram:
-        print(report.render_json(rows, totals, args.project_name, ops))
+        print(report.render_json(rows, totals, args.project_name, ops, ops_min, ops_max))
     elif args.format == "text" or args.telegram:
         print(report.render_telegram(text) if args.telegram else text)
     else:
