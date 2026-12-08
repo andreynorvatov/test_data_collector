@@ -45,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="бакет группировки для avg/p95 (напр. 1m, 5m, 1h); по умолчанию автоматически")
     p.add_argument("--list-runs", action="store_true",
                    help="показать события прогонов (Test started/ended) и выйти")
-    p.add_argument("--format", choices=["table", "text", "json"], default="table")
+    p.add_argument("--format", choices=["table", "text", "json"], default="text")
     p.add_argument("--telegram", action="store_true",
                    help="обернуть текстовый вывод в ``` для Telegram")
     return p

@@ -1,4 +1,13 @@
-"""Render per-transaction summaries as a rich table, plain text, or JSON."""
+"""Render per-transaction summaries as metric sections, rich, or JSON.
+
+The default layout groups methods under a metric heading:
+
+    Процент ошибок:
+    <method> - 12.34%
+    ...
+    Время выполнения запроса - 95 перцентиль, максимальное:
+    <method> - 8.20s, 12.03s
+"""
 
 from __future__ import annotations
 
@@ -9,32 +18,24 @@ from .models import Run, Summary
 
 MSK = timezone(timedelta(hours=3))
 
-_NAME_W = 38
 _NO_ERRORS_NOTE = "ошибки не регистрируются в БД"
-_RULE = (
-    f"{'-' * _NAME_W} {'-' * 9} {'-' * 7} {'-' * 7} "
-    f"{'-' * 9} {'-' * 9} {'-' * 9} {'-' * 10}"
-)
 
 
 def fmt_msk(dt_utc: datetime) -> str:
     return dt_utc.astimezone(MSK).strftime("%Y-%m-%d %H:%M")
 
 
-def _int(value: float | None) -> str:
+def _count(value: float | None) -> str:
     return "-" if value is None else f"{value:,.0f}".replace(",", " ")
 
 
-def _ms(value: float | None) -> str:
-    return "-" if value is None else f"{value:.2f}"
+def _sec(value: float | None) -> str:
+    """Milliseconds -> seconds string like ``8.20s``."""
+    return "-" if value is None else f"{value / 1000:.2f}s"
 
 
 def _pct(rate: float) -> str:
     return f"{rate * 100:.2f}%"
-
-
-def _clip(name: str, width: int = _NAME_W) -> str:
-    return name if len(name) <= width else name[: width - 1] + "…"
 
 
 def _period(summary: Summary) -> str:
@@ -43,66 +44,59 @@ def _period(summary: Summary) -> str:
     return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)}"
 
 
-def _data_row(name: str, s: Summary, pad: str = "") -> str:
+def _sections(
+    rows: list[tuple[str, Summary]]
+) -> list[tuple[str, list[str]]]:
+    """Build (heading, lines) blocks, one per metric, worst first."""
+    by_err = sorted(rows, key=lambda kv: kv[1].error_rate, reverse=True)
+    by_p95 = sorted(rows, key=lambda kv: kv[1].pct95 or -1.0, reverse=True)
+    by_count = sorted(rows, key=lambda kv: kv[1].samples, reverse=True)
+    return [
+        ("Процент ошибок", [f"{n} - {_pct(s.error_rate)}" for n, s in by_err]),
+        (
+            "Время выполнения запроса - 95 перцентиль, максимальное",
+            [f"{n} - {_sec(s.pct95)}, {_sec(s.max)}" for n, s in by_p95],
+        ),
+        ("Количество запросов", [f"{n} - {_count(s.samples)}" for n, s in by_count]),
+    ]
+
+
+def _totals_line(totals: Summary) -> str:
+    note = "" if totals.errors else f" ({_NO_ERRORS_NOTE})"
     return (
-        f"{pad}{_clip(name):<{_NAME_W}} {_int(s.samples):>9} {_int(s.errors):>7} "
-        f"{_pct(s.error_rate):>7} {_ms(s.avg):>9} {_ms(s.min):>9} "
-        f"{_ms(s.max):>9} {_ms(s.pct95):>10}"
+        f"Итого: запросов {_count(totals.samples)}, "
+        f"ошибок {_count(totals.errors)} ({_pct(totals.error_rate)}){note}"
     )
 
 
 def render_text(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
     """Monospace, ANSI-free rendering ready to paste into Telegram."""
-    lines = [
-        f"Проект: {project}",
-        f"Период: {_period(totals)} (Мск)",
-        "",
-        f"{'Метод':<{_NAME_W}} {'samples':>9} {'errors':>7} {'err%':>7} "
-        f"{'avg':>9} {'min':>9} {'max':>9} {'p95≈':>10}",
-        _RULE,
-    ]
-    lines += [_data_row(name, s) for name, s in rows]
-    lines.append(_RULE)
-    lines.append(_data_row("ВСЕГО", totals))
+    lines = [f"Проект: {project}", f"Период: {_period(totals)} (Мск)"]
+    for heading, items in _sections(rows):
+        lines.append("")
+        lines.append(f"{heading}:")
+        lines += items
     lines.append("")
-    note = "" if totals.errors else f"  ({_NO_ERRORS_NOTE})"
-    lines.append(f"throughput {_ms(totals.throughput)} rps{note}")
-    lines.append("p95≈ — приближение (в БД агрегаты, не сырые сэмплы)")
+    lines.append(_totals_line(totals))
+    lines.append("время: секунды; 95 перцентиль — приближение (в БД агрегаты)")
     return "\n".join(lines)
 
 
 def render_table(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
-    """Rich console table (colour and borders)."""
+    """Same sections, rendered with rich colour/bold."""
     import io
 
     from rich.console import Console
-    from rich.table import Table
-
-    table = Table(title=f"{project} — {_period(totals)} (Мск)")
-    table.add_column("Метод", style="cyan", no_wrap=True)
-    for col in ("samples", "errors", "err%"):
-        table.add_column(col, justify="right")
-    for col in ("avg ms", "min ms", "max ms", "p95≈ ms"):
-        table.add_column(col, justify="right")
-
-    for name, s in rows:
-        table.add_row(
-            name, _int(s.samples), _int(s.errors), _pct(s.error_rate),
-            _ms(s.avg), _ms(s.min), _ms(s.max), _ms(s.pct95),
-        )
-    table.add_row(
-        "[bold]ВСЕГО[/bold]",
-        f"[bold]{_int(totals.samples)}[/bold]",
-        f"[bold]{_int(totals.errors)}[/bold]",
-        f"[bold]{_pct(totals.error_rate)}[/bold]",
-        f"[bold]{_ms(totals.avg)}[/bold]",
-        f"[bold]{_ms(totals.min)}[/bold]",
-        f"[bold]{_ms(totals.max)}[/bold]",
-        f"[bold]{_ms(totals.pct95)}[/bold]",
-    )
 
     buf = io.StringIO()
-    Console(file=buf, force_terminal=False, width=160).print(table)
+    console = Console(file=buf, force_terminal=False, width=160)
+    console.print(f"[bold]{project}[/bold] — {_period(totals)} (Мск)")
+    for heading, items in _sections(rows):
+        console.print(f"\n[bold]{heading}:[/bold]")
+        for line in items:
+            console.print(line)
+    console.print(f"\n[bold]{_totals_line(totals)}[/bold]")
+    console.print("[dim]время: секунды; 95 перцентиль — приближение (в БД агрегаты)[/dim]")
     return buf.getvalue().rstrip("\n")
 
 
