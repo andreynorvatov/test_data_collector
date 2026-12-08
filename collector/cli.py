@@ -13,13 +13,17 @@ from .aggregate import (
     to_runs,
 )
 from .influx_client import InfluxClient, InfluxError
+from .models import Summary
 from .queries import (
     auto_interval,
     error_codes_query,
     per_transaction_query,
     runs_query,
+    time_metrics_query,
 )
 from .timeparse import parse_time
+
+from statistics import mean as _mean
 
 DEFAULT_HOST = "10.19.108.199:8086"
 DEFAULT_DB = "jmeter_data"
@@ -108,17 +112,28 @@ def main(argv: list[str] | None = None) -> int:
         err_by_tx = {tx: sum(codes.values()) for tx, codes in err_codes.items()}
         ok_groups = points_by_tag(
             client.query(
-                per_transaction_query(
+                time_metrics_query(
                     args.project_name, start, end, args.transaction, args.station,
-                    interval, "ok",
+                    interval,
                 )
             ),
             "transaction",
         )
-        ok_rows = [
-            (name, summarize(points, start, end))
-            for name, points in ok_groups.items()
-        ]
+        ok_rows = []
+        for name, points in ok_groups.items():
+            p95s = [p.pct95 for p in points if p.pct95 is not None]
+            if not p95s:
+                continue
+            ok_rows.append(
+                (
+                    name,
+                    Summary(
+                        samples=0, errors=0, error_rate=0.0, throughput=0.0,
+                        avg=None, min=None, max=max(p95s), pct90=None,
+                        pct95=_mean(p95s), start_utc=start, end_utc=end,
+                    ),
+                )
+            )
         rows = [
             (name, summarize(points, start, end, errors=err_by_tx.get(name, 0.0)))
             for name, points in groups.items()

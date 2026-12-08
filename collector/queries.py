@@ -20,10 +20,17 @@ def _iso_utc(dt: datetime) -> str:
 
 
 def auto_interval(start_utc: datetime, end_utc: datetime) -> str:
-    """Pick a grouping interval that keeps buckets accurate but bounded."""
+    """Pick a time-bucket matching Grafana's dashboard (~30s for short runs).
+
+    Grafana aggregates the ``pct95.0`` field into buckets and shows the mean
+    and the bucket-max; bucket size drives the numbers, so keep it close to
+    Grafana's ``$__interval``. Override with ``--interval``.
+    """
     seconds = (end_utc - start_utc).total_seconds()
+    if seconds <= 3 * 3600:
+        return "30s"
     if seconds <= 48 * 3600:
-        return "1m"
+        return "5m"
     if seconds <= 14 * 86400:
         return "1h"
     return "6h"
@@ -51,6 +58,33 @@ def per_transaction_query(
         f"FROM {quote_ident(measurement)}",
         f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
         f"AND statut = {quote_str(statut)} AND transaction != 'all'",
+    ]
+    if transaction is not None:
+        parts.append(f"AND transaction = {quote_str(transaction)}")
+    if station is not None:
+        parts.append(f"AND station = {quote_str(station)}")
+    parts.append(f"GROUP BY time({interval}), transaction")
+    return " ".join(parts)
+
+
+def time_metrics_query(
+    measurement: str,
+    start_utc: datetime,
+    end_utc: datetime,
+    transaction: str | None = None,
+    station: str | None = None,
+    interval: str = "30s",
+) -> str:
+    """Mean 95th-percentile per method, successful samples only.
+
+    Bucketed by ``interval`` so the caller can show both the mean and the
+    bucket-maximum -- the two figures Grafana's dashboard renders.
+    """
+    parts = [
+        'SELECT mean("pct95.0") AS pct95',
+        f"FROM {quote_ident(measurement)}",
+        f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
+        "AND statut = 'ok' AND transaction != 'all'",
     ]
     if transaction is not None:
         parts.append(f"AND transaction = {quote_str(transaction)}")
