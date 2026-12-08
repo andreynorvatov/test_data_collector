@@ -22,7 +22,7 @@ _NO_ERRORS_NOTE = "ошибки не регистрируются в БД"
 
 
 def fmt_msk(dt_utc: datetime) -> str:
-    return dt_utc.astimezone(MSK).strftime("%Y-%m-%d %H:%M")
+    return dt_utc.astimezone(MSK).strftime("%d.%m.%Y %H:%M")
 
 
 def _count(value: float | None) -> str:
@@ -55,9 +55,11 @@ def _pretty(name: str) -> str:
 
 
 def _period(summary: Summary) -> str:
+    minutes = (summary.end_utc - summary.start_utc).total_seconds() / 60.0
+    span = f"{minutes:g} мин"
     if summary.start_utc.date() == summary.end_utc.date():
-        return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)[11:]}"
-    return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)}"
+        return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)[11:]} (Мск), {span}"
+    return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)} (Мск), {span}"
 
 
 def _error_rows(rows: list[tuple[str, Summary]]) -> list[tuple[str, Summary]]:
@@ -133,7 +135,7 @@ def render_text(
     ops_line: str | None = None,
 ) -> str:
     """Monospace, ANSI-free rendering ready to paste into Telegram."""
-    lines = [f"Проект: {project}", f"Период: {_period(totals)} (Мск)"]
+    lines = [f"Проект: {project}", f"Период: {_period(totals)}"]
     for heading, items in _sections(rows, err_codes, ok_rows, ops_line):
         lines.append("")
         lines.append(f"{heading}:")
@@ -156,7 +158,7 @@ def render_table(
 
     buf = io.StringIO()
     console = Console(file=buf, force_terminal=False, width=160)
-    console.print(f"[bold]{project}[/bold] — {_period(totals)} (Мск)")
+    console.print(f"[bold]{project}[/bold] — {_period(totals)}")
     for heading, items in _sections(rows, err_codes, ok_rows, ops_line):
         console.print(f"\n[bold]{heading}:[/bold]")
         for line in items:

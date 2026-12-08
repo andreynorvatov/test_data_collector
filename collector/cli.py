@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             ops = ops_min = ops_max = 0.0
         ops_line = (
             f"ср {ops:.2f}, мин {ops_min:.2f}, макс {ops_max:.2f} "
-            f"({tcs_total:.0f} сценариев за {duration:.0f} с)"
+            f"({tcs_total:.0f} сценариев за {duration / 60:.0f} мин)"
         )
     except InfluxError as exc:
         print(f"Ошибка Influx: {exc}", file=sys.stderr)
