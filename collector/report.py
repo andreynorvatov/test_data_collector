@@ -1,4 +1,4 @@
-"""Render a :class:`Summary` as a rich table, plain text, or JSON."""
+"""Render per-transaction summaries as a rich table, plain text, or JSON."""
 
 from __future__ import annotations
 
@@ -9,74 +9,100 @@ from .models import Run, Summary
 
 MSK = timezone(timedelta(hours=3))
 
-# Concise note shown when the DB records no failures at all.
+_NAME_W = 38
 _NO_ERRORS_NOTE = "ошибки не регистрируются в БД"
+_RULE = (
+    f"{'-' * _NAME_W} {'-' * 9} {'-' * 7} {'-' * 7} "
+    f"{'-' * 9} {'-' * 9} {'-' * 9} {'-' * 10}"
+)
 
 
 def fmt_msk(dt_utc: datetime) -> str:
     return dt_utc.astimezone(MSK).strftime("%Y-%m-%d %H:%M")
 
 
-def _num(value: float | None, digits: int = 2) -> str:
-    if value is None:
-        return "-"
-    if digits == 0:
-        return f"{value:,.0f}".replace(",", " ")
-    return f"{value:.{digits}f}"
+def _int(value: float | None) -> str:
+    return "-" if value is None else f"{value:,.0f}".replace(",", " ")
 
 
-def _metric_rows(summary: Summary) -> list[tuple[str, str]]:
-    err = _num(summary.errors, 0)
-    if summary.errors == 0:
-        err = f"{err} ({_NO_ERRORS_NOTE})"
-    return [
-        ("samples", _num(summary.samples, 0)),
-        ("errors", err),
-        ("error rate", f"{summary.error_rate * 100:.2f}%"),
-        ("throughput", f"{_num(summary.throughput, 1)} rps"),
-        ("avg", f"{_num(summary.avg)} ms"),
-        ("min", f"{_num(summary.min)} ms"),
-        ("max", f"{_num(summary.max)} ms"),
-        ("p90 (≈)", f"{_num(summary.pct90)} ms"),
-        ("p95 (≈)", f"{_num(summary.pct95)} ms"),
-    ]
+def _ms(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
 
 
-def _header(summary: Summary, project: str) -> list[str]:
+def _pct(rate: float) -> str:
+    return f"{rate * 100:.2f}%"
+
+
+def _clip(name: str, width: int = _NAME_W) -> str:
+    return name if len(name) <= width else name[: width - 1] + "…"
+
+
+def _period(summary: Summary) -> str:
     if summary.start_utc.date() == summary.end_utc.date():
-        period = f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)[11:]}"
-    else:
-        period = f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)}"
-    return [f"Проект: {project}", f"Период: {period} (Мск)", ""]
+        return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)[11:]}"
+    return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)}"
 
 
-def render_text(summary: Summary, project: str) -> str:
+def _data_row(name: str, s: Summary, pad: str = "") -> str:
+    return (
+        f"{pad}{_clip(name):<{_NAME_W}} {_int(s.samples):>9} {_int(s.errors):>7} "
+        f"{_pct(s.error_rate):>7} {_ms(s.avg):>9} {_ms(s.min):>9} "
+        f"{_ms(s.max):>9} {_ms(s.pct95):>10}"
+    )
+
+
+def render_text(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
     """Monospace, ANSI-free rendering ready to paste into Telegram."""
-    rows = _metric_rows(summary)
-    w = max(len(k) for k, _ in rows)
-    lines = _header(summary, project)
-    lines.append(f"{'Метрика':<{w}}  Значение")
-    lines.append(f"{'-' * w}  {'-' * 12}")
-    lines += [f"{k:<{w}}  {v}" for k, v in rows]
+    lines = [
+        f"Проект: {project}",
+        f"Период: {_period(totals)} (Мск)",
+        "",
+        f"{'Метод':<{_NAME_W}} {'samples':>9} {'errors':>7} {'err%':>7} "
+        f"{'avg':>9} {'min':>9} {'max':>9} {'p95≈':>10}",
+        _RULE,
+    ]
+    lines += [_data_row(name, s) for name, s in rows]
+    lines.append(_RULE)
+    lines.append(_data_row("ВСЕГО", totals))
+    lines.append("")
+    note = "" if totals.errors else f"  ({_NO_ERRORS_NOTE})"
+    lines.append(f"throughput {_ms(totals.throughput)} rps{note}")
+    lines.append("p95≈ — приближение (в БД агрегаты, не сырые сэмплы)")
     return "\n".join(lines)
 
 
-def render_table(summary: Summary, project: str) -> str:
+def render_table(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
     """Rich console table (colour and borders)."""
+    import io
+
     from rich.console import Console
     from rich.table import Table
 
-    table = Table(title=f"{project} — {fmt_msk(summary.start_utc)} – "
-                        f"{fmt_msk(summary.end_utc)} (Мск)")
-    table.add_column("Метрика", style="cyan", no_wrap=True)
-    table.add_column("Значение", style="bold")
-    for k, v in _metric_rows(summary):
-        table.add_row(k, v)
+    table = Table(title=f"{project} — {_period(totals)} (Мск)")
+    table.add_column("Метод", style="cyan", no_wrap=True)
+    for col in ("samples", "errors", "err%"):
+        table.add_column(col, justify="right")
+    for col in ("avg ms", "min ms", "max ms", "p95≈ ms"):
+        table.add_column(col, justify="right")
 
-    import io
+    for name, s in rows:
+        table.add_row(
+            name, _int(s.samples), _int(s.errors), _pct(s.error_rate),
+            _ms(s.avg), _ms(s.min), _ms(s.max), _ms(s.pct95),
+        )
+    table.add_row(
+        "[bold]ВСЕГО[/bold]",
+        f"[bold]{_int(totals.samples)}[/bold]",
+        f"[bold]{_int(totals.errors)}[/bold]",
+        f"[bold]{_pct(totals.error_rate)}[/bold]",
+        f"[bold]{_ms(totals.avg)}[/bold]",
+        f"[bold]{_ms(totals.min)}[/bold]",
+        f"[bold]{_ms(totals.max)}[/bold]",
+        f"[bold]{_ms(totals.pct95)}[/bold]",
+    )
 
     buf = io.StringIO()
-    Console(file=buf, force_terminal=False, width=100).print(table)
+    Console(file=buf, force_terminal=False, width=160).print(table)
     return buf.getvalue().rstrip("\n")
 
 
@@ -84,19 +110,26 @@ def render_telegram(text: str) -> str:
     return f"```\n{text}\n```"
 
 
-def render_json(summary: Summary, project: str) -> str:
+def _summary_json(s: Summary) -> dict:
+    return {
+        "samples": s.samples,
+        "errors": s.errors,
+        "error_rate": s.error_rate,
+        "throughput_rps": s.throughput,
+        "avg_ms": s.avg,
+        "min_ms": s.min,
+        "max_ms": s.max,
+        "p90_ms_approx": s.pct90,
+        "p95_ms_approx": s.pct95,
+    }
+
+
+def render_json(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
     payload = {
         "project": project,
-        "period_msk": [fmt_msk(summary.start_utc), fmt_msk(summary.end_utc)],
-        "samples": summary.samples,
-        "errors": summary.errors,
-        "error_rate": summary.error_rate,
-        "throughput_rps": summary.throughput,
-        "avg_ms": summary.avg,
-        "min_ms": summary.min,
-        "max_ms": summary.max,
-        "p90_ms_approx": summary.pct90,
-        "p95_ms_approx": summary.pct95,
+        "period_msk": [fmt_msk(totals.start_utc), fmt_msk(totals.end_utc)],
+        "total": _summary_json(totals),
+        "transactions": [{"method": name, **_summary_json(s)} for name, s in rows],
     }
     return json.dumps(payload, ensure_ascii=False, indent=2)
 

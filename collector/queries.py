@@ -29,7 +29,7 @@ def auto_interval(start_utc: datetime, end_utc: datetime) -> str:
     return "6h"
 
 
-def summary_query(
+def per_transaction_query(
     measurement: str,
     start_utc: datetime,
     end_utc: datetime,
@@ -37,37 +37,37 @@ def summary_query(
     station: str | None = None,
     interval: str = "1m",
 ) -> str:
-    """Aggregate query for the run totals, grouped into time buckets.
+    """Aggregate query broken down by JMeter transaction (method).
 
-    Totals come from the ``transaction='all'`` pseudo-aggregate with
-    ``statut='all'``; passing ``transaction`` narrows to one transaction.
-    ``GROUP BY time(...)`` yields one row per bucket so the caller can
-    count-weight ``avg``/percentiles across buckets (a single collapsed row
-    would make the weighting degenerate to a plain mean).
+    Rows are the per-transaction totals (``statut='all'``), grouped into time
+    buckets so the caller can count-weight ``avg``/percentiles per transaction
+    across buckets. ``GROUP BY time(...), transaction`` yields one row per
+    bucket per method; a single collapsed row would make the weighting
+    degenerate to a plain mean.
     """
-    tx = transaction if transaction is not None else "all"
     parts = [
-        'SELECT sum(count) AS count, sum("countError") AS count_error,',
-        'sum("hit") AS hit, mean("avg") AS avg, min("min") AS min,',
-        'max("max") AS max, mean("pct90.0") AS pct90, mean("pct95.0") AS pct95',
+        'SELECT sum(count) AS count, min("min") AS min, max("max") AS max,',
+        'mean("avg") AS avg, mean("pct90.0") AS pct90, mean("pct95.0") AS pct95',
         f"FROM {quote_ident(measurement)}",
         f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
-        f"AND transaction = {quote_str(tx)} AND statut = 'all'",
+        "AND statut = 'all' AND transaction != 'all'",
     ]
+    if transaction is not None:
+        parts.append(f"AND transaction = {quote_str(transaction)}")
     if station is not None:
         parts.append(f"AND station = {quote_str(station)}")
-    parts.append(f"GROUP BY time({interval})")
+    parts.append(f"GROUP BY time({interval}), transaction")
     return " ".join(parts)
 
 
-def errors_query(
+def errors_by_transaction_query(
     measurement: str,
     start_utc: datetime,
     end_utc: datetime,
     transaction: str | None = None,
     station: str | None = None,
 ) -> str:
-    """Count of failed samples (``statut='ko'``)."""
+    """Count of failed samples per transaction (``statut='ko'``)."""
     parts = [
         "SELECT sum(count) AS count",
         f"FROM {quote_ident(measurement)}",
@@ -78,6 +78,7 @@ def errors_query(
         parts.append(f"AND transaction = {quote_str(transaction)}")
     if station is not None:
         parts.append(f"AND station = {quote_str(station)}")
+    parts.append("GROUP BY transaction")
     return " ".join(parts)
 
 

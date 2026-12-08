@@ -107,6 +107,30 @@ def summarize(
     )
 
 
+def points_by_tag(series: list[Series], tag: str) -> dict[str, list[IntervalPoint]]:
+    """Bucket aggregate rows by a tag value (e.g. ``transaction``)."""
+    groups: dict[str, list[IntervalPoint]] = {}
+    for s in series:
+        name = s.tags.get(tag)
+        if name is None:
+            continue
+        groups.setdefault(name, []).extend(to_points([s]))
+    return groups
+
+
+def error_totals_by_tag(series: list[Series], tag: str) -> dict[str, float]:
+    """Sum ``count`` per tag value (used for the ``statut='ko'`` series)."""
+    totals: dict[str, float] = {}
+    for s in series:
+        name = s.tags.get(tag)
+        if name is None:
+            continue
+        totals[name] = totals.get(name, 0.0) + sum(
+            p.count or 0.0 for p in to_points([s])
+        )
+    return totals
+
+
 def to_runs(series: list[Series]) -> list[Run]:
     """Map ``events`` series rows into :class:`Run` objects."""
     runs: list[Run] = []
