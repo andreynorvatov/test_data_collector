@@ -1,6 +1,6 @@
 import pytest
 
-from collector.timeparse import parse_time
+from collector.timeparse import last_window, parse_last, parse_time
 
 
 def test_space_separator_msk_to_utc():
@@ -18,3 +18,29 @@ def test_t_separator_with_seconds():
 def test_unparsable_raises():
     with pytest.raises(ValueError):
         parse_time("not-a-date")
+
+
+def test_parse_last_bare_number_is_minutes():
+    assert parse_last("10").total_seconds() == 600
+
+
+@pytest.mark.parametrize(
+    "spec,seconds",
+    [("5m", 300), ("30s", 30), ("2h", 7200), ("1d", 86400)],
+)
+def test_parse_last_units(spec, seconds):
+    assert parse_last(spec).total_seconds() == seconds
+
+
+def test_parse_last_invalid_raises():
+    with pytest.raises(ValueError):
+        parse_last("abc")
+
+
+def test_last_window_ends_now():
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    start, end = last_window("10", now)
+    assert end == now
+    assert end - start == timedelta(minutes=10)

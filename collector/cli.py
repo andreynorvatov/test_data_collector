@@ -25,7 +25,7 @@ from .queries import (
     scenario_ops_query,
     time_metrics_query,
 )
-from .timeparse import parse_time
+from .timeparse import last_window, parse_time
 
 from statistics import mean as _mean
 
@@ -44,6 +44,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="начало интервала, Мск (YYYY-MM-DD[ HH:MM[:SS]])")
     p.add_argument("--to", dest="end", required=False, metavar="ВРЕМЯ",
                    help="конец интервала, Мск")
+    p.add_argument("--last", default=None, metavar="N",
+                   help="последние N минут от текущего времени (напр. 10, 10m, "
+                        "5m, 2h) как альтернатива --from/--to")
     p.add_argument("--db", default=DEFAULT_DB)
     p.add_argument("--host", default=DEFAULT_HOST)
     p.add_argument("--transaction", default=None,
@@ -73,15 +76,23 @@ def main(argv: list[str] | None = None) -> int:
         print(report.render_runs(runs, args.project_name))
         return 0
 
-    if not args.start or not args.end:
-        print("Ошибка: укажите --from и --to (или --list-runs)", file=sys.stderr)
-        return 2
-    try:
-        start = parse_time(args.start)
-        end = parse_time(args.end)
-    except ValueError as exc:
-        print(f"Ошибка времени: {exc}", file=sys.stderr)
-        return 2
+    if args.last:
+        try:
+            start, end = last_window(args.last)
+        except ValueError as exc:
+            print(f"Ошибка --last: {exc}", file=sys.stderr)
+            return 2
+    else:
+        if not args.start or not args.end:
+            print("Ошибка: укажите --from и --to (либо --last N, либо --list-runs)",
+                  file=sys.stderr)
+            return 2
+        try:
+            start = parse_time(args.start)
+            end = parse_time(args.end)
+        except ValueError as exc:
+            print(f"Ошибка времени: {exc}", file=sys.stderr)
+            return 2
     if start >= end:
         print("Ошибка: --from должно быть раньше --to", file=sys.stderr)
         return 2
