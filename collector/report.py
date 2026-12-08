@@ -56,11 +56,16 @@ def _error_summary_lines(rows: list[tuple[str, Summary]]) -> list[str]:
     return [f"{n} - {_count(s.errors)} ({_pct(s.error_rate)})" for n, s in err_rows]
 
 
+_CODE_BLOCK_EXCLUDE_PREFIXES = ("TCS",)
+
+
 def _error_code_lines(
     rows: list[tuple[str, Summary]], err_codes: dict[str, dict[str, float]]
 ) -> list[str]:
     lines = []
     for name, s in _error_rows(rows):
+        if name.startswith(_CODE_BLOCK_EXCLUDE_PREFIXES):
+            continue
         codes = err_codes.get(name, {})
         for code, value in sorted(codes.items(), key=lambda x: -x[1]):
             share = (value / s.errors * 100.0) if s.errors else 0.0
