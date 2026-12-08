@@ -7,7 +7,7 @@ import sys
 
 from . import report
 from .aggregate import (
-    error_totals_by_tag,
+    error_codes_by_transaction,
     points_by_tag,
     summarize,
     to_runs,
@@ -15,7 +15,7 @@ from .aggregate import (
 from .influx_client import InfluxClient, InfluxError
 from .queries import (
     auto_interval,
-    errors_by_transaction_query,
+    error_codes_query,
     per_transaction_query,
     runs_query,
 )
@@ -98,20 +98,20 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
 
-        err_map = error_totals_by_tag(
+        err_codes = error_codes_by_transaction(
             client.query(
-                errors_by_transaction_query(
+                error_codes_query(
                     args.project_name, start, end, args.transaction, args.station
                 )
-            ),
-            "transaction",
+            )
         )
+        err_by_tx = {tx: sum(codes.values()) for tx, codes in err_codes.items()}
         rows = [
-            (name, summarize(points, start, end, errors=err_map.get(name, 0.0)))
+            (name, summarize(points, start, end, errors=err_by_tx.get(name, 0.0)))
             for name, points in groups.items()
         ]
         rows.sort(key=lambda kv: kv[1].samples, reverse=True)
-        totals = summarize(all_points, start, end, errors=sum(err_map.values()))
+        totals = summarize(all_points, start, end, errors=sum(err_by_tx.values()))
     except InfluxError as exc:
         print(f"Ошибка Influx: {exc}", file=sys.stderr)
         return 2
@@ -119,13 +119,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.telegram and args.format == "json":
         print("Примечание: --telegram включает текстовый формат, --format json игнорируется",
               file=sys.stderr)
-    text = report.render_text(rows, totals, args.project_name)
+    text = report.render_text(rows, totals, args.project_name, err_codes)
     if args.format == "json" and not args.telegram:
         print(report.render_json(rows, totals, args.project_name))
     elif args.format == "text" or args.telegram:
         print(report.render_telegram(text) if args.telegram else text)
     else:
-        print(report.render_table(rows, totals, args.project_name))
+        print(report.render_table(rows, totals, args.project_name, err_codes))
     return 0
 
 

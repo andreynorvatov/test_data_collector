@@ -131,6 +131,20 @@ def error_totals_by_tag(series: list[Series], tag: str) -> dict[str, float]:
     return totals
 
 
+def error_codes_by_transaction(series: list[Series]) -> dict[str, dict[str, float]]:
+    """Map transaction -> {responseCode: count} from the error-codes series."""
+    out: dict[str, dict[str, float]] = {}
+    for s in series:
+        tx = s.tags.get("transaction")
+        code = s.tags.get("responseCode", "")
+        if tx is None:
+            continue
+        total = sum(p.count or 0.0 for p in to_points([s]))
+        bucket = out.setdefault(tx, {})
+        bucket[code] = bucket.get(code, 0.0) + total
+    return out
+
+
 def to_runs(series: list[Series]) -> list[Run]:
     """Map ``events`` series rows into :class:`Run` objects."""
     runs: list[Run] = []

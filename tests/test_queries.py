@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from collector.queries import (
-    errors_by_transaction_query,
+    error_codes_query,
     per_transaction_query,
     quote_str,
     runs_query,
@@ -36,10 +36,11 @@ def test_tag_values_are_strings_not_identifiers():
     assert "AND transaction = 'x\\' OR \\'1\\'=\\'1'" in q
 
 
-def test_errors_query_groups_by_transaction():
-    q = errors_by_transaction_query("m", START, END)
-    assert "GROUP BY transaction" in q
-    assert "statut = 'ko'" in q
+def test_error_codes_query_groups_by_transaction_and_code():
+    q = error_codes_query("m", START, END)
+    assert "GROUP BY transaction, responseCode" in q
+    assert "statut = ''" in q
+    assert "responseCode != ''" in q
 
 
 def test_quote_str_escapes_quote_and_backslash():

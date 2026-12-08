@@ -44,15 +44,35 @@ def _period(summary: Summary) -> str:
     return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)}"
 
 
+def _error_lines(
+    rows: list[tuple[str, Summary]], err_codes: dict[str, dict[str, float]]
+) -> list[str]:
+    err_rows = [(n, s) for n, s in rows if s.errors > 0]
+    err_rows.sort(key=lambda kv: kv[1].error_rate, reverse=True)
+    lines = []
+    for name, s in err_rows:
+        codes = err_codes.get(name, {})
+        bracket = ""
+        if codes:
+            inner = ", ".join(
+                f"{c}: {_count(v)}"
+                for c, v in sorted(codes.items(), key=lambda x: -x[1])
+            )
+            bracket = f" [{inner}]"
+        lines.append(f"{name} - {_count(s.errors)} ({_pct(s.error_rate)}){bracket}")
+    return lines
+
+
 def _sections(
-    rows: list[tuple[str, Summary]]
+    rows: list[tuple[str, Summary]],
+    err_codes: dict[str, dict[str, float]] | None = None,
 ) -> list[tuple[str, list[str]]]:
     """Build (heading, lines) blocks, one per metric, worst first."""
-    by_err = sorted(rows, key=lambda kv: kv[1].error_rate, reverse=True)
+    err_codes = err_codes or {}
     by_p95 = sorted(rows, key=lambda kv: kv[1].pct95 or -1.0, reverse=True)
     by_count = sorted(rows, key=lambda kv: kv[1].samples, reverse=True)
     return [
-        ("Процент ошибок", [f"{n} - {_pct(s.error_rate)}" for n, s in by_err]),
+        ("Процент ошибок", _error_lines(rows, err_codes)),
         (
             "Время выполнения запроса - 95 перцентиль, максимальное",
             [f"{n} - {_sec(s.pct95)}, {_sec(s.max)}" for n, s in by_p95],
@@ -61,28 +81,27 @@ def _sections(
     ]
 
 
-def _totals_line(totals: Summary) -> str:
-    note = "" if totals.errors else f" ({_NO_ERRORS_NOTE})"
-    return (
-        f"Итого: запросов {_count(totals.samples)}, "
-        f"ошибок {_count(totals.errors)} ({_pct(totals.error_rate)}){note}"
-    )
-
-
-def render_text(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
+def render_text(
+    rows: list[tuple[str, Summary]],
+    totals: Summary,
+    project: str,
+    err_codes: dict[str, dict[str, float]] | None = None,
+) -> str:
     """Monospace, ANSI-free rendering ready to paste into Telegram."""
     lines = [f"Проект: {project}", f"Период: {_period(totals)} (Мск)"]
-    for heading, items in _sections(rows):
+    for heading, items in _sections(rows, err_codes):
         lines.append("")
         lines.append(f"{heading}:")
         lines += items
-    lines.append("")
-    lines.append(_totals_line(totals))
-    lines.append("время: секунды; 95 перцентиль — приближение (в БД агрегаты)")
     return "\n".join(lines)
 
 
-def render_table(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
+def render_table(
+    rows: list[tuple[str, Summary]],
+    totals: Summary,
+    project: str,
+    err_codes: dict[str, dict[str, float]] | None = None,
+) -> str:
     """Same sections, rendered with rich colour/bold."""
     import io
 
@@ -91,12 +110,10 @@ def render_table(rows: list[tuple[str, Summary]], totals: Summary, project: str)
     buf = io.StringIO()
     console = Console(file=buf, force_terminal=False, width=160)
     console.print(f"[bold]{project}[/bold] — {_period(totals)} (Мск)")
-    for heading, items in _sections(rows):
+    for heading, items in _sections(rows, err_codes):
         console.print(f"\n[bold]{heading}:[/bold]")
         for line in items:
             console.print(line)
-    console.print(f"\n[bold]{_totals_line(totals)}[/bold]")
-    console.print("[dim]время: секунды; 95 перцентиль — приближение (в БД агрегаты)[/dim]")
     return buf.getvalue().rstrip("\n")
 
 

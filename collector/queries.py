@@ -60,25 +60,30 @@ def per_transaction_query(
     return " ".join(parts)
 
 
-def errors_by_transaction_query(
+def error_codes_query(
     measurement: str,
     start_utc: datetime,
     end_utc: datetime,
     transaction: str | None = None,
     station: str | None = None,
 ) -> str:
-    """Count of failed samples per transaction (``statut='ko'``)."""
+    """Failed-sample counts per transaction AND response code.
+
+    Error rows carry ``statut=''`` with a populated ``responseCode`` tag
+    (the ``statut='ko'`` rows leave it empty). Grouping by both tags yields
+    both the per-method error total and its status-code breakdown.
+    """
     parts = [
         "SELECT sum(count) AS count",
         f"FROM {quote_ident(measurement)}",
         f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
-        "AND statut = 'ko'",
+        "AND statut = '' AND responseCode != ''",
     ]
     if transaction is not None:
         parts.append(f"AND transaction = {quote_str(transaction)}")
     if station is not None:
         parts.append(f"AND station = {quote_str(station)}")
-    parts.append("GROUP BY transaction")
+    parts.append("GROUP BY transaction, responseCode")
     return " ".join(parts)
 
 
