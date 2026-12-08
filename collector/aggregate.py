@@ -131,12 +131,14 @@ def error_totals_by_tag(series: list[Series], tag: str) -> dict[str, float]:
     return totals
 
 
-def error_codes_by_transaction(series: list[Series]) -> dict[str, dict[str, float]]:
-    """Map transaction -> {responseCode: count} from the error-codes series."""
+def error_codes_by_transaction(
+    series: list[Series], tag: str = "responseCode"
+) -> dict[str, dict[str, float]]:
+    """Map transaction -> {tag value: count} from an error-breakdown series."""
     out: dict[str, dict[str, float]] = {}
     for s in series:
         tx = s.tags.get("transaction")
-        code = s.tags.get("responseCode", "")
+        code = s.tags.get(tag, "")
         if tx is None:
             continue
         total = sum(p.count or 0.0 for p in to_points([s]))

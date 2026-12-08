@@ -112,6 +112,15 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         err_by_tx = {tx: sum(codes.values()) for tx, codes in err_codes.items()}
+        err_messages = error_codes_by_transaction(
+            client.query(
+                error_codes_query(
+                    args.project_name, start, end, args.transaction, args.station,
+                    "responseMessage",
+                )
+            ),
+            "responseMessage",
+        )
         ok_groups = points_by_tag(
             client.query(
                 time_metrics_query(
@@ -168,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Примечание: --telegram включает текстовый формат, --format json игнорируется",
               file=sys.stderr)
     text = report.render_text(
-        rows, totals, args.project_name, err_codes, ok_rows, ops_line
+        rows, totals, args.project_name, err_codes, ok_rows, ops_line, err_messages
     )
     if args.format == "json" and not args.telegram:
         print(report.render_json(rows, totals, args.project_name, ops, ops_min, ops_max))
@@ -176,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         print(report.render_telegram(text) if args.telegram else text)
     else:
         print(report.render_table(
-            rows, totals, args.project_name, err_codes, ok_rows, ops_line
+            rows, totals, args.project_name, err_codes, ok_rows, ops_line, err_messages
         ))
     return 0
 

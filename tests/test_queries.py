@@ -38,9 +38,15 @@ def test_tag_values_are_strings_not_identifiers():
 
 def test_error_codes_query_groups_by_transaction_and_code():
     q = error_codes_query("m", START, END)
-    assert "GROUP BY transaction, responseCode" in q
+    assert 'GROUP BY transaction, "responseCode"' in q
     assert "statut = ''" in q
-    assert "responseCode != ''" in q
+    assert '"responseCode" != \'\'' in q
+
+
+def test_error_codes_query_tag_is_configurable():
+    q = error_codes_query("m", START, END, tag="responseMessage")
+    assert 'GROUP BY transaction, "responseMessage"' in q
+    assert '"responseMessage" != \'\'' in q
 
 
 def test_quote_str_escapes_quote_and_backslash():

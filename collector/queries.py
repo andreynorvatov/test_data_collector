@@ -124,24 +124,25 @@ def error_codes_query(
     end_utc: datetime,
     transaction: str | None = None,
     station: str | None = None,
+    tag: str = "responseCode",
 ) -> str:
-    """Failed-sample counts per transaction AND response code.
+    """Failed-sample counts per transaction AND a tag (code or message).
 
     Error rows carry ``statut=''`` with a populated ``responseCode`` tag
     (the ``statut='ko'`` rows leave it empty). Grouping by both tags yields
-    both the per-method error total and its status-code breakdown.
+    both the per-method error total and its breakdown by ``tag``.
     """
     parts = [
         "SELECT sum(count) AS count",
         f"FROM {quote_ident(measurement)}",
         f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
-        "AND statut = '' AND responseCode != ''",
+        f"AND statut = '' AND {quote_ident(tag)} != ''",
     ]
     if transaction is not None:
         parts.append(f"AND transaction = {quote_str(transaction)}")
     if station is not None:
         parts.append(f"AND station = {quote_str(station)}")
-    parts.append("GROUP BY transaction, responseCode")
+    parts.append(f"GROUP BY transaction, {quote_ident(tag)}")
     return " ".join(parts)
 
 

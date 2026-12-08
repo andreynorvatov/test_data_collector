@@ -79,17 +79,23 @@ def _error_summary_lines(rows: list[tuple[str, Summary]]) -> list[str]:
 _CODE_BLOCK_EXCLUDE_PREFIXES = ("TCS",)
 
 
-def _error_code_lines(
-    rows: list[tuple[str, Summary]], err_codes: dict[str, dict[str, float]]
+def _breakdown_lines(
+    rows: list[tuple[str, Summary]],
+    breakdown: dict[str, dict[str, float]],
 ) -> list[str]:
+    """Render ``<key> - <method> - <count> (<share of method errors>)`` lines.
+
+    TCS transaction-controller rows are skipped: their tag values are aggregate
+    summaries ("Number of samples in transaction ..."), not real HTTP codes.
+    """
     lines = []
     for name, s in _error_rows(rows):
         if name.startswith(_CODE_BLOCK_EXCLUDE_PREFIXES):
             continue
-        codes = err_codes.get(name, {})
-        for code, value in sorted(codes.items(), key=lambda x: -x[1]):
+        values = breakdown.get(name, {})
+        for key, value in sorted(values.items(), key=lambda x: -x[1]):
             share = (value / s.errors * 100.0) if s.errors else 0.0
-            lines.append(f"{code} - {_pretty(name)} - {_count(value)} ({share:.2f}%)")
+            lines.append(f"{key} - {_pretty(name)} - {_count(value)} ({share:.2f}%)")
     return lines
 
 
@@ -98,6 +104,7 @@ def _sections(
     err_codes: dict[str, dict[str, float]] | None = None,
     ok_rows: list[tuple[str, Summary]] | None = None,
     ops_line: str | None = None,
+    err_messages: dict[str, dict[str, float]] | None = None,
 ) -> list[tuple[str, list[str]]]:
     """Build (heading, lines) blocks, one per metric, worst first.
 
@@ -105,6 +112,7 @@ def _sections(
     ``ops_line`` is the pre-rendered scenario-intensity line, when available.
     """
     err_codes = err_codes or {}
+    err_messages = err_messages or {}
     time_rows = ok_rows if ok_rows is not None else rows
     by_p95 = sorted(time_rows, key=lambda kv: kv[1].pct95 or -1.0, reverse=True)
     by_count = sorted(rows, key=lambda kv: kv[1].samples, reverse=True)
@@ -113,7 +121,11 @@ def _sections(
         blocks.append(("Средняя интенсивность сценария (OPS)", [ops_line]))
     blocks += [
         ("Процент ошибок", _error_summary_lines(rows)),
-        ("Процент ошибок по кодам ответа", _error_code_lines(rows, err_codes)),
+        ("Процент ошибок по кодам ответа", _breakdown_lines(rows, err_codes)),
+        (
+            "Процент ошибок по кодам ответа с responseMessage",
+            _breakdown_lines(rows, err_messages),
+        ),
         (
             "Время выполнения успешных запросов (95%), ср.знач, макс",
             [f"{_pretty(n)} - {_sec(s.pct95)}, {_sec(s.max)}" for n, s in by_p95],
@@ -133,10 +145,11 @@ def render_text(
     err_codes: dict[str, dict[str, float]] | None = None,
     ok_rows: list[tuple[str, Summary]] | None = None,
     ops_line: str | None = None,
+    err_messages: dict[str, dict[str, float]] | None = None,
 ) -> str:
     """Monospace, ANSI-free rendering ready to paste into Telegram."""
     lines = [f"Проект: {project}", f"Период: {_period(totals)}"]
-    for heading, items in _sections(rows, err_codes, ok_rows, ops_line):
+    for heading, items in _sections(rows, err_codes, ok_rows, ops_line, err_messages):
         lines.append("")
         lines.append(f"{heading}:")
         lines += items
@@ -150,6 +163,7 @@ def render_table(
     err_codes: dict[str, dict[str, float]] | None = None,
     ok_rows: list[tuple[str, Summary]] | None = None,
     ops_line: str | None = None,
+    err_messages: dict[str, dict[str, float]] | None = None,
 ) -> str:
     """Same sections, rendered with rich colour/bold."""
     import io
@@ -159,7 +173,7 @@ def render_table(
     buf = io.StringIO()
     console = Console(file=buf, force_terminal=False, width=160)
     console.print(f"[bold]{project}[/bold] — {_period(totals)}")
-    for heading, items in _sections(rows, err_codes, ok_rows, ops_line):
+    for heading, items in _sections(rows, err_codes, ok_rows, ops_line, err_messages):
         console.print(f"\n[bold]{heading}:[/bold]")
         for line in items:
             console.print(line)
