@@ -94,10 +94,15 @@ def _error_code_lines(
 def _sections(
     rows: list[tuple[str, Summary]],
     err_codes: dict[str, dict[str, float]] | None = None,
+    ok_rows: list[tuple[str, Summary]] | None = None,
 ) -> list[tuple[str, list[str]]]:
-    """Build (heading, lines) blocks, one per metric, worst first."""
+    """Build (heading, lines) blocks, one per metric, worst first.
+
+    The time block uses ``ok_rows`` (successful requests only) when given.
+    """
     err_codes = err_codes or {}
-    by_p95 = sorted(rows, key=lambda kv: kv[1].pct95 or -1.0, reverse=True)
+    time_rows = ok_rows if ok_rows is not None else rows
+    by_p95 = sorted(time_rows, key=lambda kv: kv[1].pct95 or -1.0, reverse=True)
     by_count = sorted(rows, key=lambda kv: kv[1].samples, reverse=True)
     return [
         ("Процент ошибок", _error_summary_lines(rows)),
@@ -118,10 +123,11 @@ def render_text(
     totals: Summary,
     project: str,
     err_codes: dict[str, dict[str, float]] | None = None,
+    ok_rows: list[tuple[str, Summary]] | None = None,
 ) -> str:
     """Monospace, ANSI-free rendering ready to paste into Telegram."""
     lines = [f"Проект: {project}", f"Период: {_period(totals)} (Мск)"]
-    for heading, items in _sections(rows, err_codes):
+    for heading, items in _sections(rows, err_codes, ok_rows):
         lines.append("")
         lines.append(f"{heading}:")
         lines += items
@@ -133,6 +139,7 @@ def render_table(
     totals: Summary,
     project: str,
     err_codes: dict[str, dict[str, float]] | None = None,
+    ok_rows: list[tuple[str, Summary]] | None = None,
 ) -> str:
     """Same sections, rendered with rich colour/bold."""
     import io
@@ -142,7 +149,7 @@ def render_table(
     buf = io.StringIO()
     console = Console(file=buf, force_terminal=False, width=160)
     console.print(f"[bold]{project}[/bold] — {_period(totals)} (Мск)")
-    for heading, items in _sections(rows, err_codes):
+    for heading, items in _sections(rows, err_codes, ok_rows):
         console.print(f"\n[bold]{heading}:[/bold]")
         for line in items:
             console.print(line)

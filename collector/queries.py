@@ -36,21 +36,21 @@ def per_transaction_query(
     transaction: str | None = None,
     station: str | None = None,
     interval: str = "1m",
+    statut: str = "all",
 ) -> str:
     """Aggregate query broken down by JMeter transaction (method).
 
-    Rows are the per-transaction totals (``statut='all'``), grouped into time
-    buckets so the caller can count-weight ``avg``/percentiles per transaction
-    across buckets. ``GROUP BY time(...), transaction`` yields one row per
-    bucket per method; a single collapsed row would make the weighting
-    degenerate to a plain mean.
+    ``statut='all'`` frames every sample; ``statut='ok'`` keeps only
+    successful samples. Rows are grouped into time buckets so the caller can
+    count-weight ``avg``/percentiles per transaction across buckets. A single
+    collapsed row would make the weighting degenerate to a plain mean.
     """
     parts = [
         'SELECT sum(count) AS count, min("min") AS min, max("max") AS max,',
         'mean("avg") AS avg, mean("pct90.0") AS pct90, mean("pct95.0") AS pct95',
         f"FROM {quote_ident(measurement)}",
         f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
-        "AND statut = 'all' AND transaction != 'all'",
+        f"AND statut = {quote_str(statut)} AND transaction != 'all'",
     ]
     if transaction is not None:
         parts.append(f"AND transaction = {quote_str(transaction)}")
