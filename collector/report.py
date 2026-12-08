@@ -38,6 +38,22 @@ def _pct(rate: float) -> str:
     return f"{rate * 100:.2f}%"
 
 
+_METHOD_MAP = (
+    ("<_", "GET "),
+    (">_", "POST "),
+    ("*_", "DELETE "),
+    ("^_", "PUT "),
+    ("OPTIONS_", "OPTIONS "),
+)
+
+
+def _pretty(name: str) -> str:
+    """Turn JMeter method markers into verbs: ``REPORT <_/x`` -> ``REPORT GET /x``."""
+    for token, word in _METHOD_MAP:
+        name = name.replace(token, word)
+    return name
+
+
 def _period(summary: Summary) -> str:
     if summary.start_utc.date() == summary.end_utc.date():
         return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)[11:]}"
@@ -53,7 +69,9 @@ def _error_rows(rows: list[tuple[str, Summary]]) -> list[tuple[str, Summary]]:
 def _error_summary_lines(rows: list[tuple[str, Summary]]) -> list[str]:
     err_rows = _error_rows(rows)
     err_rows.sort(key=lambda kv: kv[1].error_rate, reverse=True)
-    return [f"{n} - {_count(s.errors)} ({_pct(s.error_rate)})" for n, s in err_rows]
+    return [
+        f"{_pretty(n)} - {_count(s.errors)} ({_pct(s.error_rate)})" for n, s in err_rows
+    ]
 
 
 _CODE_BLOCK_EXCLUDE_PREFIXES = ("TCS",)
@@ -69,7 +87,7 @@ def _error_code_lines(
         codes = err_codes.get(name, {})
         for code, value in sorted(codes.items(), key=lambda x: -x[1]):
             share = (value / s.errors * 100.0) if s.errors else 0.0
-            lines.append(f"{code} - {name} - {_count(value)} ({share:.2f}%)")
+            lines.append(f"{code} - {_pretty(name)} - {_count(value)} ({share:.2f}%)")
     return lines
 
 
@@ -86,9 +104,12 @@ def _sections(
         ("Процент ошибок по кодам ответа", _error_code_lines(rows, err_codes)),
         (
             "Время выполнения запроса - 95 перцентиль, максимальное",
-            [f"{n} - {_sec(s.pct95)}, {_sec(s.max)}" for n, s in by_p95],
+            [f"{_pretty(n)} - {_sec(s.pct95)}, {_sec(s.max)}" for n, s in by_p95],
         ),
-        ("Количество запросов", [f"{n} - {_count(s.samples)}" for n, s in by_count]),
+        (
+            "Количество запросов",
+            [f"{_pretty(n)} - {_count(s.samples)}" for n, s in by_count],
+        ),
     ]
 
 
@@ -151,7 +172,9 @@ def render_json(rows: list[tuple[str, Summary]], totals: Summary, project: str) 
         "project": project,
         "period_msk": [fmt_msk(totals.start_utc), fmt_msk(totals.end_utc)],
         "total": _summary_json(totals),
-        "transactions": [{"method": name, **_summary_json(s)} for name, s in rows],
+        "transactions": [
+            {"method": _pretty(name), **_summary_json(s)} for name, s in rows
+        ],
     }
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
