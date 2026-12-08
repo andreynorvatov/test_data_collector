@@ -8,6 +8,7 @@ import sys
 from . import report
 from .aggregate import (
     error_codes_by_transaction,
+    error_key_by_transaction,
     points_by_tag,
     summarize,
     to_points,
@@ -18,6 +19,7 @@ from .models import Summary
 from .queries import (
     auto_interval,
     error_codes_query,
+    error_messages_query,
     per_transaction_query,
     runs_query,
     scenario_ops_query,
@@ -112,14 +114,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         err_by_tx = {tx: sum(codes.values()) for tx, codes in err_codes.items()}
-        err_messages = error_codes_by_transaction(
+        err_messages = error_key_by_transaction(
             client.query(
-                error_codes_query(
-                    args.project_name, start, end, args.transaction, args.station,
-                    "responseMessage",
+                error_messages_query(
+                    args.project_name, start, end, args.transaction, args.station
                 )
             ),
-            "responseMessage",
+            ["responseCode", "responseMessage"],
         )
         ok_groups = points_by_tag(
             client.query(

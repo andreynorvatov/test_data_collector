@@ -113,7 +113,8 @@ SUDIR <_/sps/oauth/ae - 302 123
   (у строк `statut='ko'` код пустой). Группировка `GROUP BY transaction,
   responseCode` даёт и число ошибок, и разбивку по статус-кодам. Вторая таблица
   «Процент ошибок по кодам ответа с responseMessage» — то же, но `GROUP BY
-  transaction, responseMessage` (тип ошибки текстом: Gateway Time-out,
+  transaction, responseCode, responseMessage`; строка `<код> - <сообщение> -
+  <метод> - <кол-во> (<доля, %>)` (тип ошибки текстом: Gateway Time-out,
   «Не найдено file_guid», …). TCS-строки в обеих таблицах исключены (у них
   служебные агрегатные сообщения). Если БД
   не пишет таких строк — в разделе ошибок будет пусто.

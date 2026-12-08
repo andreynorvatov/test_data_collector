@@ -131,20 +131,27 @@ def error_totals_by_tag(series: list[Series], tag: str) -> dict[str, float]:
     return totals
 
 
+def error_key_by_transaction(
+    series: list[Series], tag_keys: list[str], sep: str = " - "
+) -> dict[str, dict[str, float]]:
+    """Map transaction -> {combined-tag key: count} for an error-breakdown series."""
+    out: dict[str, dict[str, float]] = {}
+    for s in series:
+        tx = s.tags.get("transaction")
+        if tx is None:
+            continue
+        key = sep.join(s.tags.get(k, "") for k in tag_keys)
+        total = sum(p.count or 0.0 for p in to_points([s]))
+        bucket = out.setdefault(tx, {})
+        bucket[key] = bucket.get(key, 0.0) + total
+    return out
+
+
 def error_codes_by_transaction(
     series: list[Series], tag: str = "responseCode"
 ) -> dict[str, dict[str, float]]:
     """Map transaction -> {tag value: count} from an error-breakdown series."""
-    out: dict[str, dict[str, float]] = {}
-    for s in series:
-        tx = s.tags.get("transaction")
-        code = s.tags.get(tag, "")
-        if tx is None:
-            continue
-        total = sum(p.count or 0.0 for p in to_points([s]))
-        bucket = out.setdefault(tx, {})
-        bucket[code] = bucket.get(code, 0.0) + total
-    return out
+    return error_key_by_transaction(series, [tag])
 
 
 def to_runs(series: list[Series]) -> list[Run]:
