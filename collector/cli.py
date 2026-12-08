@@ -75,7 +75,11 @@ def main(argv: list[str] | None = None) -> int:
         errors = sum(
             p.count or 0.0
             for p in to_points(
-                client.query(errors_query(args.project_name, start, end, args.station))
+                client.query(
+                    errors_query(
+                        args.project_name, start, end, args.transaction, args.station
+                    )
+                )
             )
         )
         summary = summarize(points, start, end, errors=errors)
