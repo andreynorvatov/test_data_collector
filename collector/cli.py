@@ -122,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         ok_rows = []
         for name, points in ok_groups.items():
             p95s = [p.pct95 for p in points if p.pct95 is not None]
+            avgs = [p.avg for p in points if p.avg is not None]
             if not p95s:
                 continue
             ok_rows.append(
@@ -129,7 +130,8 @@ def main(argv: list[str] | None = None) -> int:
                     name,
                     Summary(
                         samples=0, errors=0, error_rate=0.0, throughput=0.0,
-                        avg=None, min=None, max=max(p95s), pct90=None,
+                        avg=_mean(avgs) if avgs else None, min=None,
+                        max=max(p95s), pct90=None,
                         pct95=_mean(p95s), start_utc=start, end_utc=end,
                     ),
                 )

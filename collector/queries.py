@@ -81,7 +81,7 @@ def time_metrics_query(
     bucket-maximum -- the two figures Grafana's dashboard renders.
     """
     parts = [
-        'SELECT mean("pct95.0") AS pct95',
+        'SELECT mean("pct95.0") AS pct95, mean("avg") AS avg',
         f"FROM {quote_ident(measurement)}",
         f"WHERE time >= '{_iso_utc(start_utc)}' AND time <= '{_iso_utc(end_utc)}'",
         "AND statut = 'ok' AND transaction != 'all'",

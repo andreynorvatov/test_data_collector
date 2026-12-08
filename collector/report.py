@@ -109,7 +109,8 @@ def _sections(
         ("Процент ошибок по кодам ответа", _error_code_lines(rows, err_codes)),
         (
             "Время выполнения запроса (95%), ср, макс",
-            [f"{_pretty(n)} - {_sec(s.pct95)}, {_sec(s.max)}" for n, s in by_p95],
+            [f"{_pretty(n)} - {_sec(s.pct95)}, {_sec(s.avg)}, {_sec(s.max)}"
+             for n, s in by_p95],
         ),
         (
             "Количество запросов",
