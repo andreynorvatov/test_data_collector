@@ -44,22 +44,27 @@ def _period(summary: Summary) -> str:
     return f"{fmt_msk(summary.start_utc)} – {fmt_msk(summary.end_utc)}"
 
 
-def _error_lines(
+def _error_rows(rows: list[tuple[str, Summary]]) -> list[tuple[str, Summary]]:
+    err_rows = [(n, s) for n, s in rows if s.errors > 0]
+    err_rows.sort(key=lambda kv: kv[1].errors, reverse=True)
+    return err_rows
+
+
+def _error_summary_lines(rows: list[tuple[str, Summary]]) -> list[str]:
+    err_rows = _error_rows(rows)
+    err_rows.sort(key=lambda kv: kv[1].error_rate, reverse=True)
+    return [f"{n} - {_count(s.errors)} ({_pct(s.error_rate)})" for n, s in err_rows]
+
+
+def _error_code_lines(
     rows: list[tuple[str, Summary]], err_codes: dict[str, dict[str, float]]
 ) -> list[str]:
-    err_rows = [(n, s) for n, s in rows if s.errors > 0]
-    err_rows.sort(key=lambda kv: kv[1].error_rate, reverse=True)
     lines = []
-    for name, s in err_rows:
+    for name, s in _error_rows(rows):
         codes = err_codes.get(name, {})
-        bracket = ""
-        if codes:
-            inner = ", ".join(
-                f"{c}: {_count(v)}"
-                for c, v in sorted(codes.items(), key=lambda x: -x[1])
-            )
-            bracket = f" [{inner}]"
-        lines.append(f"{name} - {_count(s.errors)} ({_pct(s.error_rate)}){bracket}")
+        for code, value in sorted(codes.items(), key=lambda x: -x[1]):
+            share = (value / s.errors * 100.0) if s.errors else 0.0
+            lines.append(f"{code} - {name} - {_count(value)} ({share:.2f}%)")
     return lines
 
 
@@ -72,7 +77,8 @@ def _sections(
     by_p95 = sorted(rows, key=lambda kv: kv[1].pct95 or -1.0, reverse=True)
     by_count = sorted(rows, key=lambda kv: kv[1].samples, reverse=True)
     return [
-        ("Процент ошибок", _error_lines(rows, err_codes)),
+        ("Процент ошибок", _error_summary_lines(rows)),
+        ("Процент ошибок по кодам ответа", _error_code_lines(rows, err_codes)),
         (
             "Время выполнения запроса - 95 перцентиль, максимальное",
             [f"{n} - {_sec(s.pct95)}, {_sec(s.max)}" for n, s in by_p95],
