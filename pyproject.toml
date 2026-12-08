@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "test-data-collector"
+version = "0.1.0"
+description = "Collect and display JMeter load-test metrics from InfluxDB 1.x"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31",
+    "rich>=13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+collector = "collector.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["collector*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
