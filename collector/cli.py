@@ -8,7 +8,7 @@ import sys
 from . import report
 from .aggregate import summarize, to_points, to_runs
 from .influx_client import InfluxClient, InfluxError
-from .queries import errors_query, runs_query, summary_query
+from .queries import auto_interval, errors_query, runs_query, summary_query
 from .timeparse import parse_time
 
 DEFAULT_HOST = "10.19.108.199:8086"
@@ -21,15 +21,17 @@ def build_parser() -> argparse.ArgumentParser:
         description="Собрать и показать метрики нагрузочного теста JMeter из InfluxDB.",
     )
     p.add_argument("project_name", help="имя проекта (измерение в Influx)")
-    p.add_argument("--from", dest="start", required=True, metavar="ВРЕМЯ",
+    p.add_argument("--from", dest="start", required=False, metavar="ВРЕМЯ",
                    help="начало интервала, Мск (YYYY-MM-DD[ HH:MM[:SS]])")
-    p.add_argument("--to", dest="end", required=True, metavar="ВРЕМЯ",
+    p.add_argument("--to", dest="end", required=False, metavar="ВРЕМЯ",
                    help="конец интервала, Мск")
     p.add_argument("--db", default=DEFAULT_DB)
     p.add_argument("--host", default=DEFAULT_HOST)
     p.add_argument("--transaction", default=None,
                    help="ограничить одной транзакцией (по умолчанию все)")
     p.add_argument("--station", default=None, help="ограничить одним jmeterpod")
+    p.add_argument("--interval", default=None,
+                   help="бакет группировки для avg/p95 (напр. 1m, 5m, 1h); по умолчанию автоматически")
     p.add_argument("--list-runs", action="store_true",
                    help="показать события прогонов (Test started/ended) и выйти")
     p.add_argument("--format", choices=["table", "text", "json"], default="table")
@@ -41,6 +43,20 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    client = InfluxClient(args.host, args.db)
+
+    if args.list_runs:
+        try:
+            runs = to_runs(client.query(runs_query(args.project_name)))
+        except InfluxError as exc:
+            print(f"Ошибка Influx: {exc}", file=sys.stderr)
+            return 2
+        print(report.render_runs(runs, args.project_name))
+        return 0
+
+    if not args.start or not args.end:
+        print("Ошибка: укажите --from и --to (или --list-runs)", file=sys.stderr)
+        return 2
     try:
         start = parse_time(args.start)
         end = parse_time(args.end)
@@ -51,17 +67,14 @@ def main(argv: list[str] | None = None) -> int:
         print("Ошибка: --from должно быть раньше --to", file=sys.stderr)
         return 2
 
-    client = InfluxClient(args.host, args.db)
+    interval = args.interval or auto_interval(start, end)
 
     try:
-        if args.list_runs:
-            runs = to_runs(client.query(runs_query(args.project_name)))
-            print(report.render_runs(runs, args.project_name))
-            return 0
-
         points = to_points(
             client.query(
-                summary_query(args.project_name, start, end, args.transaction, args.station)
+                summary_query(
+                    args.project_name, start, end, args.transaction, args.station, interval
+                )
             )
         )
         if not points or not any((p.count or 0) for p in points):
@@ -87,8 +100,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Ошибка Influx: {exc}", file=sys.stderr)
         return 2
 
+    if args.telegram and args.format == "json":
+        print("Примечание: --telegram включает текстовый формат, --format json игнорируется",
+              file=sys.stderr)
     text = report.render_text(summary, args.project_name)
-    if args.format == "json":
+    if args.format == "json" and not args.telegram:
         print(report.render_json(summary, args.project_name))
     elif args.format == "text" or args.telegram:
         print(report.render_telegram(text) if args.telegram else text)

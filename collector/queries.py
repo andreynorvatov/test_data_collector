@@ -19,17 +19,31 @@ def _iso_utc(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def auto_interval(start_utc: datetime, end_utc: datetime) -> str:
+    """Pick a grouping interval that keeps buckets accurate but bounded."""
+    seconds = (end_utc - start_utc).total_seconds()
+    if seconds <= 48 * 3600:
+        return "1m"
+    if seconds <= 14 * 86400:
+        return "1h"
+    return "6h"
+
+
 def summary_query(
     measurement: str,
     start_utc: datetime,
     end_utc: datetime,
     transaction: str | None = None,
     station: str | None = None,
+    interval: str = "1m",
 ) -> str:
-    """Aggregate query for the run totals.
+    """Aggregate query for the run totals, grouped into time buckets.
 
     Totals come from the ``transaction='all'`` pseudo-aggregate with
     ``statut='all'``; passing ``transaction`` narrows to one transaction.
+    ``GROUP BY time(...)`` yields one row per bucket so the caller can
+    count-weight ``avg``/percentiles across buckets (a single collapsed row
+    would make the weighting degenerate to a plain mean).
     """
     tx = transaction if transaction is not None else "all"
     parts = [
@@ -42,6 +56,7 @@ def summary_query(
     ]
     if station is not None:
         parts.append(f"AND station = {quote_str(station)}")
+    parts.append(f"GROUP BY time({interval})")
     return " ".join(parts)
 
 
