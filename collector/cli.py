@@ -140,6 +140,15 @@ def main(argv: list[str] | None = None) -> int:
         ]
         rows.sort(key=lambda kv: kv[1].samples, reverse=True)
         totals = summarize(all_points, start, end, errors=sum(err_by_tx.values()))
+
+        duration = (end - start).total_seconds()
+        tcs_total = sum(
+            sum(p.count or 0.0 for p in pts)
+            for name, pts in groups.items()
+            if name.startswith("TCS")
+        )
+        ops = tcs_total / duration if duration > 0 else 0.0
+        ops_line = f"{ops:.2f} ({tcs_total:.0f} сценариев за {duration:.0f} с)"
     except InfluxError as exc:
         print(f"Ошибка Influx: {exc}", file=sys.stderr)
         return 2
@@ -147,13 +156,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.telegram and args.format == "json":
         print("Примечание: --telegram включает текстовый формат, --format json игнорируется",
               file=sys.stderr)
-    text = report.render_text(rows, totals, args.project_name, err_codes, ok_rows)
+    text = report.render_text(
+        rows, totals, args.project_name, err_codes, ok_rows, ops_line
+    )
     if args.format == "json" and not args.telegram:
-        print(report.render_json(rows, totals, args.project_name))
+        print(report.render_json(rows, totals, args.project_name, ops))
     elif args.format == "text" or args.telegram:
         print(report.render_telegram(text) if args.telegram else text)
     else:
-        print(report.render_table(rows, totals, args.project_name, err_codes, ok_rows))
+        print(report.render_table(
+            rows, totals, args.project_name, err_codes, ok_rows, ops_line
+        ))
     return 0
 
 

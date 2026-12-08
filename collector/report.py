@@ -95,29 +95,20 @@ def _sections(
     rows: list[tuple[str, Summary]],
     err_codes: dict[str, dict[str, float]] | None = None,
     ok_rows: list[tuple[str, Summary]] | None = None,
-    totals: Summary | None = None,
+    ops_line: str | None = None,
 ) -> list[tuple[str, list[str]]]:
     """Build (heading, lines) blocks, one per metric, worst first.
 
     The time block uses ``ok_rows`` (successful requests only) when given.
+    ``ops_line`` is the pre-rendered scenario-intensity line, when available.
     """
     err_codes = err_codes or {}
     time_rows = ok_rows if ok_rows is not None else rows
     by_p95 = sorted(time_rows, key=lambda kv: kv[1].pct95 or -1.0, reverse=True)
     by_count = sorted(rows, key=lambda kv: kv[1].samples, reverse=True)
     blocks: list[tuple[str, list[str]]] = []
-    if totals is not None:
-        duration = (totals.end_utc - totals.start_utc).total_seconds()
-        blocks.append(
-            (
-                "Средняя интенсивность сценария (OPS)",
-                [
-                    f"{totals.throughput:.2f} "
-                    f"({_count(totals.samples)} запросов за "
-                    f"{duration:.0f} с)"
-                ],
-            )
-        )
+    if ops_line is not None:
+        blocks.append(("Средняя интенсивность сценария (OPS)", [ops_line]))
     blocks += [
         ("Процент ошибок", _error_summary_lines(rows)),
         ("Процент ошибок по кодам ответа", _error_code_lines(rows, err_codes)),
@@ -139,10 +130,11 @@ def render_text(
     project: str,
     err_codes: dict[str, dict[str, float]] | None = None,
     ok_rows: list[tuple[str, Summary]] | None = None,
+    ops_line: str | None = None,
 ) -> str:
     """Monospace, ANSI-free rendering ready to paste into Telegram."""
     lines = [f"Проект: {project}", f"Период: {_period(totals)} (Мск)"]
-    for heading, items in _sections(rows, err_codes, ok_rows, totals):
+    for heading, items in _sections(rows, err_codes, ok_rows, ops_line):
         lines.append("")
         lines.append(f"{heading}:")
         lines += items
@@ -155,6 +147,7 @@ def render_table(
     project: str,
     err_codes: dict[str, dict[str, float]] | None = None,
     ok_rows: list[tuple[str, Summary]] | None = None,
+    ops_line: str | None = None,
 ) -> str:
     """Same sections, rendered with rich colour/bold."""
     import io
@@ -164,7 +157,7 @@ def render_table(
     buf = io.StringIO()
     console = Console(file=buf, force_terminal=False, width=160)
     console.print(f"[bold]{project}[/bold] — {_period(totals)} (Мск)")
-    for heading, items in _sections(rows, err_codes, ok_rows, totals):
+    for heading, items in _sections(rows, err_codes, ok_rows, ops_line):
         console.print(f"\n[bold]{heading}:[/bold]")
         for line in items:
             console.print(line)
@@ -189,11 +182,16 @@ def _summary_json(s: Summary) -> dict:
     }
 
 
-def render_json(rows: list[tuple[str, Summary]], totals: Summary, project: str) -> str:
+def render_json(
+    rows: list[tuple[str, Summary]],
+    totals: Summary,
+    project: str,
+    ops: float | None = None,
+) -> str:
     payload = {
         "project": project,
         "period_msk": [fmt_msk(totals.start_utc), fmt_msk(totals.end_utc)],
-        "ops": totals.throughput,
+        "ops": ops,
         "total": _summary_json(totals),
         "transactions": [
             {"method": _pretty(name), **_summary_json(s)} for name, s in rows
